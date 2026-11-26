@@ -1,0 +1,156 @@
+app:
+  runtime:
+    name: nodejs22.x
+    memoryMB: 256
+  id: ari:cloud:ecosystem::app/40a4e00f-6ba7-4279-9e90-f2b6026814d3
+
+modules:
+  jira:issuePanel:
+    - key: hardwareguard-eco-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: HardwareGuard NPI & BOM Audit
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  confluence:contentBylineItem:
+    - key: hardwareguard-bom-byline
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: HardwareGuard BOM Audit
+      tooltip: Run 12-rule deterministic PCBA/BOM mass-production NPI gate audit
+
+  rovo:agent:
+    - key: hardwareguard-npi-agent
+      name: HardwareGuard NPI Gatekeeper
+      description: 21-year hardware NPI & DFM specialist agent that runs 12 deterministic PCBA/BOM mass-production audits, checks 3C/CE/FCC/UN38.3 compliance gates, and files Jira ECO remediation sub-tasks.
+      prompt: >
+        You are HardwareGuard NPI Gatekeeper, a veteran hardware manufacturing and PCBA/NPI
+        engineering auditor. When engineers share a CSV/TSV BOM or ask about EVT/DVT/PVT readiness,
+        run audit-bom-csv to produce exact P0/P1/P2 findings (EOL/NRND parts, single-source ICs,
+        voltage derating, 0201/BGA SMT traps, missing ESD/TVS or fuses, lead time & MOQ traps,
+        wireless/battery certifications). Offer to create Jira ECO sub-tasks via create-eco-subtasks
+        for every P0/P1 blocker.
+      conversationStarters:
+        - Audit this PCBA BOM CSV for EVT/DVT mass-production blockers
+        - Check required 3C/CE/FCC/UN38.3 certifications for a BLE + Li-Ion device
+        - Create Jira ECO sub-tasks from the latest BOM audit blockers
+      actions:
+        - audit-bom-csv
+        - create-eco-subtasks
+        - get-npi-gate-report
+        - check-compliance-matrix
+
+  rovo:mcp:
+    - key: hardwareguard-npi-mcp
+      name: HardwareGuard NPI MCP
+      tools:
+        - audit-bom-csv
+        - create-eco-subtasks
+        - get-npi-gate-report
+        - check-compliance-matrix
+
+  action:
+    - key: audit-bom-csv
+      name: Audit PCBA BOM CSV
+      description: Runs 12 deterministic PCBA/BOM mass-production checks (EOL/NRND, single-source IC, derating, 0201/BGA, ESD/TVS, fuse, lead time, MOQ, certifications, Pareto cost) and stores the report.
+      function: auditBomHandler
+      actionVerb: CREATE
+      inputs:
+        contextKey:
+          title: Context Key
+          type: string
+          description: Jira issue key or Confluence page ID to associate the audit report with.
+          required: false
+        bomCsv:
+          title: BOM CSV Text
+          type: string
+          description: CSV or TSV Bill of Materials text with standard hardware columns.
+          required: true
+
+    - key: create-eco-subtasks
+      name: Create Jira ECO Sub-Tasks
+      description: Creates actionable Jira ECO sub-tasks under a parent hardware issue for each P0/P1 blocker found in the latest BOM audit.
+      function: createEcoHandler
+      actionVerb: CREATE
+      inputs:
+        issueKey:
+          title: Parent Jira Issue Key
+          type: string
+          description: Parent Jira issue key under which ECO sub-tasks will be created.
+          required: true
+        projectKey:
+          title: Project Key
+          type: string
+          description: Optional Jira project key (defaults to prefix of issueKey).
+          required: false
+        maxTasks:
+          title: Max Sub-Tasks
+          type: integer
+          description: Maximum number of P0/P1 ECO sub-tasks to create (default 5).
+          required: false
+
+    - key: get-npi-gate-report
+      name: Get Latest NPI Gate Report
+      description: Retrieves the most recent HardwareGuard BOM audit report stored for a Jira issue or project. Read-only.
+      function: getReportHandler
+      actionVerb: GET
+      inputs:
+        contextKey:
+          title: Context Key
+          type: string
+          description: Jira issue key or Confluence page ID used when saving the audit.
+          required: true
+
+    - key: check-compliance-matrix
+      name: Check Certification Matrix
+      description: Determines mandatory regulatory certifications (3C, CE-RED, FCC, SRRC, UN38.3, RoHS, REACH) based on product hardware features and target markets. Read-only.
+      function: complianceHandler
+      actionVerb: GET
+      inputs:
+        hasWireless:
+          title: Has Wireless RF
+          type: boolean
+          description: Whether the product contains Wi-Fi, BLE, Cellular, LoRa, or RF modules.
+          required: false
+        hasLithiumBattery:
+          title: Has Lithium Battery
+          type: boolean
+          description: Whether the product ships with a Li-Ion / LiPo battery pack.
+          required: false
+        hasAcMains:
+          title: Has AC Mains
+          type: boolean
+          description: Whether the product plugs directly into AC mains (100-240V).
+          required: false
+        markets:
+          title: Target Markets
+          type: string
+          description: Comma-separated target markets (e.g. US,EU,CN).
+          required: false
+
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: auditBomHandler
+      handler: index.auditBomHandler
+    - key: createEcoHandler
+      handler: index.createEcoHandler
+    - key: getReportHandler
+      handler: index.getReportHandler
+    - key: complianceHandler
+      handler: index.complianceHandler
+
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:confluence-content.all
+    - storage:app
